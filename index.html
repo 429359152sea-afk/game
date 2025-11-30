@@ -1,0 +1,482 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import { Volume2, BookOpen, Brain, RefreshCw, Trophy, ArrowRight, X, Check, Search } from 'lucide-react';
+
+// --- Custom Styles for Animations (Injected as a component) ---
+const GlobalStyles = () => (
+  <style>{`
+    .cartoon-card {
+      border: 3px solid #000;
+      box-shadow: 6px 6px 0px #000;
+      transition: transform 0.1s;
+    }
+    .cartoon-card:active {
+      transform: translate(2px, 2px);
+      box-shadow: 4px 4px 0px #000;
+    }
+    .cartoon-btn {
+      border: 2px solid #000;
+      box-shadow: 3px 3px 0px #000;
+      transition: all 0.1s;
+    }
+    .cartoon-btn:hover {
+      transform: translate(-1px, -1px);
+      box-shadow: 4px 4px 0px #000;
+    }
+    .cartoon-btn:active {
+      transform: translate(2px, 2px);
+      box-shadow: 1px 1px 0px #000;
+    }
+    .flip-card {
+      perspective: 1000px;
+    }
+    .flip-card-inner {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      text-align: center;
+      transition: transform 0.6s;
+      transform-style: preserve-3d;
+    }
+    .flip-card.flipped .flip-card-inner {
+      transform: rotateY(180deg);
+    }
+    .flip-card-front, .flip-card-back {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      -webkit-backface-visibility: hidden;
+      backface-visibility: hidden;
+      border-radius: 1rem;
+    }
+    .flip-card-back {
+      transform: rotateY(180deg);
+    }
+    /* Background Pattern */
+    .bg-cartoon-pattern {
+        background-color: #f0f9ff;
+        background-image: radial-gradient(#bae6fd 1px, transparent 1px);
+        background-size: 20px 20px;
+    }
+  `}</style>
+);
+
+// --- Mock Data: CET-4 Words Sample ---
+const MOCK_WORDS = [
+    { id: 1, word: "abandon", phonetic: "/ə'bændən/", type: "v.", mean: "放弃，抛弃", emoji: "🏃", ex: "The captain gave the order to abandon ship.", ex_cn: "船长下令弃船。" },
+    { id: 2, word: "ability", phonetic: "/ə'bɪləti/", type: "n.", mean: "能力；本领", emoji: "💪", ex: "She has the ability to solve complex problems.", ex_cn: "她有解决复杂问题的能力。" },
+    { id: 3, word: "background", phonetic: "/'bækgraʊnd/", type: "n.", mean: "背景", emoji: "🏞️", ex: "The job requires a background in engineering.", ex_cn: "这份工作需要工程学背景。" },
+    { id: 4, word: "candidate", phonetic: "/'kændɪdət/", type: "n.", mean: "候选人", emoji: "🙋", ex: "He is the best candidate for the job.", ex_cn: "他是这份工作的最佳人选。" },
+    { id: 5, word: "decade", phonetic: "/'dekeɪd/", type: "n.", mean: "十年", emoji: "🗓️", ex: "Prices have risen sharply over the last decade.", ex_cn: "过去十年物价急剧上涨。" },
+    { id: 6, word: "economy", phonetic: "/ɪ'kɒnəmi/", type: "n.", mean: "经济", emoji: "💰", ex: "The country's economy is in recession.", ex_cn: "该国经济正处于衰退之中。" },
+    { id: 7, word: "factor", phonetic: "/'fæktə/", type: "n.", mean: "因素", emoji: "🧩", ex: "Price was a major factor in our decision.", ex_cn: "价格是我们决定的一个主要因素。" },
+    { id: 8, word: "generate", phonetic: "/'dʒenəreɪt/", type: "v.", mean: "产生，发生", emoji: "⚡", ex: "The new power plant will generate electricity for the whole city.", ex_cn: "新发电厂将为全城供电。" },
+    { id: 9, word: "harvest", phonetic: "/'hɑːvɪst/", type: "n.", mean: "收获", emoji: "🌾", ex: "Farmers are busy with the harvest.", ex_cn: "农民们正忙着收割。" },
+    { id: 10, word: "illegal", phonetic: "/ɪ'liːgl/", type: "adj.", mean: "非法的", emoji: "🚫", ex: "It is illegal to drive without a license.", ex_cn: "无证驾驶是违法的。" },
+    { id: 11, word: "jealous", phonetic: "/'dʒeləs/", type: "adj.", mean: "嫉妒的", emoji: "😒", ex: "She was jealous of his success.", ex_cn: "她嫉妒他的成功。" },
+    { id: 12, word: "keen", phonetic: "/kiːn/", type: "adj.", mean: "敏锐的；渴望的", emoji: "🦅", ex: "He has a keen eye for detail.", ex_cn: "他有敏锐的观察力。" }
+];
+
+// --- Helper: Ebbinghaus / SRS Logic ---
+const calculateNextReview = (previousInterval, quality) => {
+    // Quality: 0=Forgot, 1=Hard, 2=Good, 3=Easy
+    if (quality === 0) return 1;
+    if (previousInterval === 0) return 1;
+    if (previousInterval === 1) return 2;
+    if (previousInterval === 2) return 4;
+    return Math.round(previousInterval * 2.0);
+};
+
+const getTodayString = () => new Date().toISOString().split('T')[0];
+
+// --- Sub-Components ---
+
+const WelcomeScreen = ({ onStart }) => (
+    <div className="flex flex-col items-center justify-center min-h-screen p-6 text-center animate-in fade-in duration-500">
+        <div className="mb-6 p-6 bg-yellow-300 rounded-full border-4 border-black shadow-[8px_8px_0px_rgba(0,0,0,1)]">
+            <Brain size={64} />
+        </div>
+        <h1 className="text-4xl font-black mb-4 text-gray-900 tracking-tight">CET-4 单词突击队</h1>
+        <p className="text-xl text-gray-700 mb-8 max-w-md">
+            不仅仅是背单词。我们通过<b>测试定位</b>、<b>卡通图像记忆</b>和<b>艾宾霍斯曲线</b>，帮你彻底攻克四级词汇。
+        </p>
+        <button 
+            onClick={onStart}
+            className="cartoon-btn bg-green-400 text-black text-xl font-bold py-4 px-8 rounded-xl flex items-center gap-2"
+        >
+            开始能力测试 <ArrowRight />
+        </button>
+    </div>
+);
+
+const PlacementTest = ({ onFinish, userLevel }) => {
+    const [qIndex, setQIndex] = useState(0);
+    const [score, setScore] = useState(0);
+    const [isFinished, setIsFinished] = useState(false);
+
+    const questions = useMemo(() => MOCK_WORDS.slice(0, 5).map(w => ({
+        word: w.word,
+        correct: w.mean,
+        options: MOCK_WORDS.slice(0, 5).map(x => x.mean).sort(() => Math.random() - 0.5)
+    })), []);
+
+    const handleAnswer = (option) => {
+        let newScore = score;
+        if (option === questions[qIndex].correct) {
+            newScore = score + 1;
+            setScore(newScore);
+        }
+        
+        if (qIndex < questions.length - 1) {
+            setQIndex(q => q + 1);
+        } else {
+            setIsFinished(true);
+            // Wait a moment before navigating
+            setTimeout(() => {
+                onFinish(newScore + (option === questions[qIndex].correct ? 0 : 0)); // Score is already updated or not
+            }, 1500);
+        }
+    };
+
+    if (isFinished) {
+        return (
+            <div className="flex flex-col items-center justify-center min-h-screen">
+                <h2 className="text-3xl font-bold mb-4">测试完成!</h2>
+                <div className="text-6xl mb-4">🎯</div>
+                <p className="text-xl mb-2">你的得分: {score} / {questions.length}</p>
+                <div className="mt-4 flex items-center gap-2 text-blue-600">
+                    <RefreshCw className="animate-spin" />
+                    <span>正在生成学习计划...</span>
+                </div>
+            </div>
+        );
+    }
+
+    const currentQ = questions[qIndex];
+
+    return (
+        <div className="min-h-screen flex flex-col items-center justify-center p-4">
+             <div className="w-full max-w-md bg-white cartoon-card p-6 rounded-2xl">
+                <div className="flex justify-between mb-4 text-gray-500 font-bold">
+                    <span>Question {qIndex + 1}/{questions.length}</span>
+                    <span>Score: {score}</span>
+                </div>
+                <h2 className="text-3xl font-black mb-8 text-center">{currentQ.word}</h2>
+                <div className="space-y-3">
+                    {currentQ.options.map((opt, idx) => (
+                        <button 
+                            key={idx}
+                            onClick={() => handleAnswer(opt)}
+                            className="w-full cartoon-btn bg-blue-100 hover:bg-blue-200 text-left p-4 rounded-xl font-medium text-lg border-2 border-black"
+                        >
+                            {opt}
+                        </button>
+                    ))}
+                </div>
+            </div>
+        </div>
+    );
+};
+
+const Dashboard = ({ userLevel, wordData, onStartLearning, onStartReview }) => {
+    const learnedCount = Object.keys(wordData).length;
+    const reviewCount = Object.keys(wordData).filter(id => wordData[id].nextReview <= getTodayString()).length;
+
+    return (
+        <div className="min-h-screen p-6 max-w-md mx-auto flex flex-col pt-12">
+            <header className="flex justify-between items-center mb-8">
+                <div>
+                    <h2 className="text-2xl font-black">你好, 学习者!</h2>
+                    <p className="text-gray-600">当前等级: <span className="font-bold text-blue-600">{userLevel || '未测试'}</span></p>
+                </div>
+                <div className="bg-yellow-300 p-2 rounded-full border-2 border-black">
+                    <Trophy />
+                </div>
+            </header>
+
+            {/* Stats Cards */}
+            <div className="grid grid-cols-2 gap-4 mb-8">
+                <div className="cartoon-card bg-green-100 p-4 rounded-xl flex flex-col items-center">
+                    <span className="text-4xl font-black mb-1">{learnedCount}</span>
+                    <span className="text-sm font-bold text-green-800">已学单词</span>
+                </div>
+                <div className="cartoon-card bg-red-100 p-4 rounded-xl flex flex-col items-center">
+                    <span className="text-4xl font-black mb-1">{reviewCount}</span>
+                    <span className="text-sm font-bold text-red-800">今日待复习</span>
+                </div>
+            </div>
+
+            {/* Actions */}
+            <div className="space-y-4 flex-1">
+                <button 
+                    onClick={onStartLearning}
+                    className="w-full cartoon-btn bg-blue-500 text-white p-6 rounded-2xl flex items-center justify-between group"
+                >
+                    <div className="text-left">
+                        <h3 className="text-xl font-bold">新词学习</h3>
+                        <p className="text-blue-100 text-sm">每天进步一点点</p>
+                    </div>
+                    <BookOpen size={32} />
+                </button>
+
+                <button 
+                    onClick={onStartReview}
+                    disabled={reviewCount === 0}
+                    className={`w-full cartoon-btn p-6 rounded-2xl flex items-center justify-between group ${reviewCount > 0 ? 'bg-purple-500 text-white' : 'bg-gray-300 text-gray-500 cursor-not-allowed'}`}
+                >
+                    <div className="text-left">
+                        <h3 className="text-xl font-bold">遗忘曲线复习</h3>
+                        <p className={`${reviewCount > 0 ? 'text-purple-100' : 'text-gray-600'} text-sm`}>
+                            {reviewCount > 0 ? '巩固记忆的最佳时机' : '暂无复习任务'}
+                        </p>
+                    </div>
+                    <RefreshCw size={32} />
+                </button>
+            </div>
+            
+            <div className="mt-8 text-center text-xs text-gray-400">
+                 Powered by CorpusMate Logic & Ebbinghaus Curve
+            </div>
+        </div>
+    );
+};
+
+const FlashcardSession = ({ sessionData, onComplete, onExit }) => {
+    const [index, setIndex] = useState(0);
+    const [isFlipped, setIsFlipped] = useState(false);
+    // Track results for this session locally
+    const [results, setResults] = useState([]);
+
+    const card = sessionData[index];
+
+    const playAudio = (text) => {
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.lang = 'en-US';
+        window.speechSynthesis.speak(utterance);
+    };
+
+    const handleResult = (quality) => {
+        const newResults = [...results, { id: card.id, quality }];
+        setResults(newResults);
+
+        if (index < sessionData.length - 1) {
+            setIsFlipped(false);
+            setIndex(prev => prev + 1);
+        } else {
+            onComplete(newResults);
+        }
+    };
+
+    if (!card) return <div>Loading...</div>;
+
+    return (
+        <div className="min-h-screen flex flex-col items-center p-4 pt-10">
+            <div className="w-full max-w-md flex justify-between items-center mb-6">
+                <button onClick={onExit} className="text-gray-600 font-bold hover:underline">
+                    &larr; 退出
+                </button>
+                <span className="font-bold bg-white px-3 py-1 rounded-full border-2 border-black shadow-[2px_2px_0px_#000]">
+                    {index + 1} / {sessionData.length}
+                </span>
+            </div>
+
+            {/* The Card */}
+            <div 
+                className={`w-full max-w-md h-96 flip-card cursor-pointer mb-8 ${isFlipped ? 'flipped' : ''}`} 
+                onClick={() => !isFlipped && setIsFlipped(true)}
+            >
+                <div className="flip-card-inner">
+                    {/* Front */}
+                    <div className="flip-card-front bg-white cartoon-card flex flex-col items-center justify-center rounded-2xl relative overflow-hidden">
+                        {/* Decorative background circle */}
+                        <div className="absolute top-0 w-full h-32 bg-blue-100 rounded-b-[50%] -z-0"></div>
+                        
+                        <div className="z-10 text-6xl mb-6 transform hover:scale-110 transition-transform">
+                            {card.emoji}
+                        </div>
+                        <h2 className="text-4xl font-black mb-2 z-10">{card.word}</h2>
+                        <div className="flex items-center gap-2 text-gray-500 z-10 bg-gray-100 px-3 py-1 rounded-full text-sm font-mono">
+                            <span>{card.phonetic}</span>
+                            <button 
+                                onClick={(e) => { e.stopPropagation(); playAudio(card.word); }}
+                                className="p-1 hover:text-blue-600"
+                            >
+                                <Volume2 size={16} />
+                            </button>
+                        </div>
+                        <p className="mt-8 text-gray-400 text-sm font-bold z-10 animate-pulse">点击翻转查看释义</p>
+                    </div>
+
+                    {/* Back */}
+                    <div className="flip-card-back bg-yellow-50 cartoon-card flex flex-col p-6 text-left rounded-2xl overflow-y-auto">
+                        <div className="flex justify-between items-start mb-4 border-b-2 border-yellow-200 pb-2">
+                            <div>
+                                <h3 className="text-2xl font-black">{card.word}</h3>
+                                <span className="italic text-gray-600">{card.type}</span>
+                            </div>
+                            <button 
+                                onClick={(e) => { e.stopPropagation(); playAudio(card.word); }}
+                                className="bg-white p-2 rounded-full border-2 border-black shadow-[2px_2px_0px_#000] active:translate-y-1 active:shadow-none"
+                            >
+                                <Volume2 size={20} />
+                            </button>
+                        </div>
+                        
+                        <div className="mb-6">
+                            <h4 className="font-bold text-gray-400 text-xs uppercase mb-1">Definition</h4>
+                            <p className="text-xl font-bold text-gray-800">{card.mean}</p>
+                        </div>
+
+                        <div className="bg-white p-4 rounded-xl border-2 border-black shadow-[4px_4px_0px_#ddd] mb-4">
+                            <div className="flex justify-between items-center mb-2">
+                                <h4 className="font-bold text-blue-600 text-xs uppercase flex items-center gap-1">
+                                    <Search size={12}/> CorpusMate Example
+                                </h4>
+                                <a href="https://corpusmate.com/" target="_blank" className="text-[10px] text-gray-400 underline">来源</a>
+                            </div>
+                            <p className="text-gray-800 font-medium mb-1">"{card.ex}"</p>
+                            <p className="text-gray-500 text-sm">{card.ex_cn}</p>
+                            <button 
+                                onClick={(e) => { e.stopPropagation(); playAudio(card.ex); }}
+                                className="mt-2 text-blue-500 text-xs font-bold flex items-center gap-1 hover:underline"
+                            >
+                                <Volume2 size={12} /> 朗读例句
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            {/* Controls - Only show when flipped */}
+            {isFlipped ? (
+                <div className="grid grid-cols-2 gap-4 w-full max-w-md animate-in slide-in-from-bottom-4 fade-in duration-300">
+                    <button 
+                        onClick={() => handleResult(0)}
+                        className="cartoon-btn bg-red-400 text-white py-4 rounded-xl font-bold text-lg flex flex-col items-center justify-center"
+                    >
+                        <X className="mb-1" />
+                        不认识 (1天后)
+                    </button>
+                    <button 
+                        onClick={() => handleResult(3)}
+                        className="cartoon-btn bg-green-400 text-white py-4 rounded-xl font-bold text-lg flex flex-col items-center justify-center"
+                    >
+                        <Check className="mb-1" />
+                        认识 (通过)
+                    </button>
+                </div>
+            ) : (
+                 <div className="h-20"></div> // Spacer
+            )}
+        </div>
+    );
+};
+
+// --- Main App Component ---
+export default function App() {
+    const [view, setView] = useState('loading'); // welcome, test, dashboard, learn, review
+    const [userLevel, setUserLevel] = useState(null);
+    const [wordData, setWordData] = useState({}); // { wordId: { nextReview: 'YYYY-MM-DD', interval: 0, learned: boolean } }
+    const [currentSession, setCurrentSession] = useState([]); 
+
+    // Load data from localStorage on mount
+    useEffect(() => {
+        const savedData = localStorage.getItem('cet4_progress');
+        const savedLevel = localStorage.getItem('cet4_level');
+        
+        if (savedData) setWordData(JSON.parse(savedData));
+        
+        if (savedLevel) {
+            setUserLevel(parseInt(savedLevel) > 3 ? 'Advanced' : 'Beginner'); // Simple mapping
+            setView('dashboard');
+        } else {
+            setView('welcome');
+        }
+    }, []);
+
+    // Save data whenever it changes
+    useEffect(() => {
+        if (Object.keys(wordData).length > 0) {
+            localStorage.setItem('cet4_progress', JSON.stringify(wordData));
+        }
+    }, [wordData]);
+
+    const handleTestFinish = (score) => {
+        localStorage.setItem('cet4_level', score);
+        setUserLevel(score > 3 ? 'Advanced' : 'Beginner');
+        setView('dashboard');
+    };
+
+    const handleStartLearning = () => {
+        // Filter words not yet learned
+        const newWords = MOCK_WORDS.filter(w => !wordData[w.id]);
+        const sessionWords = newWords.slice(0, 5); // Learn 5 at a time
+        if (sessionWords.length === 0) {
+            alert("恭喜！你已经学完了题库中的所有单词！");
+            return;
+        }
+        setCurrentSession(sessionWords);
+        setView('learn');
+    };
+
+    const handleStartReview = () => {
+        const today = getTodayString();
+        const reviewIds = Object.keys(wordData).filter(id => {
+            return wordData[id].nextReview <= today;
+        });
+        
+        const reviewWords = MOCK_WORDS.filter(w => reviewIds.includes(String(w.id)));
+        
+        if (reviewWords.length === 0) {
+            alert("今天没有需要复习的单词哦！去学点新的吧。");
+            return;
+        }
+
+        setCurrentSession(reviewWords);
+        setView('review');
+    };
+
+    const handleSessionComplete = (results) => {
+        const newWordData = { ...wordData };
+        
+        results.forEach(({ id, quality }) => {
+            const prevData = newWordData[id] || { interval: 0, learned: false };
+            const nextInterval = calculateNextReview(prevData.interval, quality);
+            const nextDate = new Date();
+            nextDate.setDate(nextDate.getDate() + nextInterval);
+            
+            newWordData[id] = {
+                interval: nextInterval,
+                nextReview: nextDate.toISOString().split('T')[0],
+                learned: true
+            };
+        });
+
+        setWordData(newWordData);
+        alert("学习/复习 完成！");
+        setView('dashboard');
+    };
+
+    return (
+        <div className="font-sans text-gray-900 bg-cartoon-pattern min-h-screen">
+            <GlobalStyles />
+            {view === 'welcome' && <WelcomeScreen onStart={() => setView('test')} />}
+            {view === 'test' && <PlacementTest onFinish={handleTestFinish} />}
+            {view === 'dashboard' && (
+                <Dashboard 
+                    userLevel={userLevel} 
+                    wordData={wordData}
+                    onStartLearning={handleStartLearning}
+                    onStartReview={handleStartReview}
+                />
+            )}
+            {(view === 'learn' || view === 'review') && (
+                <FlashcardSession 
+                    sessionData={currentSession}
+                    onExit={() => setView('dashboard')}
+                    onComplete={handleSessionComplete}
+                />
+            )}
+            {view === 'loading' && <div className="p-10 text-center">Loading...</div>}
+        </div>
+    );
+}
